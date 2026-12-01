@@ -66,6 +66,10 @@ namespace ModTools.UI
                     GUI.BringWindowToFront(id);
                     OnWindowOpened();
                 }
+                else if (wasVisible && !visible)
+                {
+                    GUIMultiSelectComboBox.CloseScenePopup(this);
+                }
             }
         }
 
@@ -101,6 +105,7 @@ namespace ModTools.UI
 
         public void OnDestroy()
         {
+            GUIMultiSelectComboBox.CloseScenePopup(this);
             OnWindowDestroyed();
             Windows.Remove(this);
         }
