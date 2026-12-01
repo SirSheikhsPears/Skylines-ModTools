@@ -374,11 +374,18 @@ namespace ModTools.UI
                 GUI.contentColor = Config.ValueColor;
 
                 var items = Enum2FlagArray(value);
-                items = GUIMultiSelectComboBox.DropDown(items, value.ToString(), id);
-                var newVal = FlagArray2Enum(items, value.GetType());
-                if (!Equals(value, newVal))
+                GUIMultiSelectComboBox.DropDown(items, value.ToString(), id, out var edits);
+                if (edits != null)
                 {
-                    value = newVal;
+                    ulong bits = value.ToUInt64();
+                    foreach (var edit in edits)
+                    {
+                        if (!(edit.Value is Enum flag) || flag.GetType() != enumType)
+                            continue;
+                        ulong bit = flag.ToUInt64();
+                        bits = edit.Selected ? bits | bit : bits & ~bit;
+                    }
+                    value = (Enum)Enum.ToObject(enumType, bits);
                 }
 
                 GUI.contentColor = Color.white;

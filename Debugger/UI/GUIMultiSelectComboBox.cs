@@ -18,15 +18,20 @@
         private static MultiPopupWindow popupWindow;
 
         public static MultiSelectItem[] DropDown(MultiSelectItem[] items, string value, string callerId)
+            => DropDown(items, value, callerId, out _, false);
+
+        internal static MultiSelectItem[] DropDown(MultiSelectItem[] items, string value, string callerId,
+            out MultiSelectItem[] edits, bool scene = true)
         {
+            edits = null;
             if (items == null || items.Length == 0)
             {
                 return items;
             }
 
-            if (popupWindow != null && callerId == popupWindow.OwnerId)
+            if (popupWindow != null && callerId == popupWindow.OwnerId && popupWindow.AcceptsCaller(scene))
             {
-                items = popupWindow.GetItemsAndClose();
+                items = popupWindow.GetItemsAndClose(out edits);
                 if (!popupWindow)
                     popupWindow = null;
             }
@@ -35,12 +40,23 @@
 
             GUILayout.Box(value, GUILayout.Width(popupSize.x));
             var popupPosition = GUIUtility.GUIToScreenPoint(GUILayoutUtility.GetLastRect().position / UIScaler.UIScale) ;
-            if (GUILayout.Button(ExpandDownButtonText, GUILayout.Width(24f)) && EnsurePopupWindow())
+            if (GUILayout.Button(ExpandDownButtonText, GUILayout.Width(24f)))
             {
-                popupWindow.Show(callerId, items, popupPosition, popupSize);
+                var owner = scene ? MainWindow.Instance?.SceneExplorer : null;
+                if ((!scene || owner != null) && EnsurePopupWindow())
+                    popupWindow.Show(callerId, items, popupPosition, popupSize, owner);
             }
 
             return items;
+        }
+
+        internal static void CloseScenePopup(GUIWindow owner)
+        {
+            if (popupWindow != null && ReferenceEquals(popupWindow.SceneOwner, owner))
+            {
+                popupWindow.Close();
+                popupWindow = null;
+            }
         }
 
         private static bool EnsurePopupWindow()
@@ -56,7 +72,8 @@
                 return false;
             }
 
-            if (modTools.GetComponent<MultiPopupWindow>() == null)
+            var existing = modTools.GetComponent<MultiPopupWindow>();
+            if (existing == null || existing.Closed)
             {
                 popupWindow = modTools.gameObject.AddComponent<MultiPopupWindow>();
             }
@@ -84,6 +101,9 @@
         }
 
         public static void MultiSelectList(MultiSelectItem[] items)
+            => MultiSelectList(items, null);
+
+        private static void MultiSelectList(MultiSelectItem[] items, List<MultiSelectItem> edits)
         {
             if (items == null)
                 throw new ArgumentNullException(nameof(items));
@@ -93,7 +113,21 @@
             for (int i = 0; i < items.Length; ++i)
             {
                 ref var item = ref items[i];
-                item.Selected = GUILayout.Toggle(item.Selected, item.Name);
+                bool selected = GUILayout.Toggle(item.Selected, item.Name);
+                if (selected != item.Selected)
+                {
+                    item.Selected = selected;
+                    if (edits != null)
+                    {
+                        bool otherSelected = false;
+                        for (int j = 0; j < items.Length && !otherSelected; ++j)
+                        {
+                            otherSelected = j != i && items[j].Selected && object.Equals(items[j].Value, item.Value);
+                        }
+                        if (!otherSelected)
+                            edits.Add(item);
+                    }
+                }
             }
 
             GUILayout.EndVertical();
@@ -114,6 +148,7 @@
             private bool readyToClose;
 
             private MultiSelectItem[] popupItems;
+            private List<MultiSelectItem> pendingEdits;
 
             public MultiPopupWindow()
             {
@@ -122,10 +157,29 @@
 
             public string OwnerId { get; private set; }
 
-            public void Show(string ownerId, MultiSelectItem[] items, Vector2 position, Vector2 popupSize)
+            public GUIWindow SceneOwner { get; private set; }
+            public bool Closed => popupItems == null;
+
+            public bool AcceptsCaller(bool scene)
+            {
+                if (!scene)
+                    return ReferenceEquals(SceneOwner, null);
+                return GUI.enabled && SceneOwner != null && ReferenceEquals(SceneOwner, MainWindow.Instance?.SceneExplorer);
+            }
+
+            public void Show(string ownerId, MultiSelectItem[] items, Vector2 position, Vector2 popupSize, GUIWindow sceneOwner)
             {
                 OwnerId = ownerId;
                 popupItems = items;
+                if (!ReferenceEquals(sceneOwner, null) || pendingEdits != null)
+                    readyToClose = false;
+                SceneOwner = sceneOwner;
+                if (ReferenceEquals(sceneOwner, null))
+                    pendingEdits = null;
+                else if (pendingEdits == null)
+                    pendingEdits = new List<MultiSelectItem>();
+                else if (pendingEdits.Count != 0)
+                    pendingEdits.Clear();
                 popupRect = new Rect(position, new Vector2(popupSize.x, Mathf.Min(MaxPopupHeight, popupSize.y)));
                 popupScrollPosition = default;
             }
@@ -209,23 +263,31 @@
 
                 popupScrollPosition = GUILayout.BeginScrollView(popupScrollPosition, false, false);
 
-                MultiSelectList(popupItems);
+                MultiSelectList(popupItems, pendingEdits);
 
                 GUILayout.EndScrollView();
             }
 
-            public MultiSelectItem[] GetItemsAndClose()
+            public MultiSelectItem[] GetItemsAndClose(out MultiSelectItem[] edits)
             {
+                edits = null;
+                if (pendingEdits != null && pendingEdits.Count != 0)
+                {
+                    edits = pendingEdits.ToArray();
+                    pendingEdits.Clear();
+                }
                 var ret = popupItems;
                 if (readyToClose)
                     Close();
                 return ret;
             }
 
-            private void Close()
+            public void Close()
             {
                 OwnerId = null;
                 popupItems = null;
+                pendingEdits = null;
+                SceneOwner = null;
                 Destroy(this);
             }
         }
