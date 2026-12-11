@@ -17,6 +17,7 @@ namespace ModTools {
         public override void OnCreated(ILoading loading)
         {
             base.OnCreated(loading);
+            UI.FlagNames.Invalidate();
             TypeUtil.ClearTypeCache();
             ShaderUtil.ClearShaderCache();
         }
@@ -66,6 +67,8 @@ namespace ModTools {
         public override void OnReleased()
         {
             base.OnReleased();
+            UI.FlagNames.Invalidate();
+            UI.GUIControls.ClearFlagCache();
             TypeUtil.ClearTypeCache();
             ShaderUtil.ClearShaderCache();
             CustomPrefabs.Revert();
