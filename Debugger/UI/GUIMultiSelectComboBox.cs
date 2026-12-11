@@ -1,7 +1,6 @@
 ﻿namespace ModTools.UI
 {
     using System;
-    using System.Linq;
     using System.Collections.Generic;
     using UnityEngine;
 
@@ -16,12 +15,13 @@
     {
         private const string ExpandDownButtonText = " ▼ ";
         private static MultiPopupWindow popupWindow;
+        internal static bool PopupActive => popupWindow != null && !popupWindow.Closed;
 
         public static MultiSelectItem[] DropDown(MultiSelectItem[] items, string value, string callerId)
             => DropDown(items, value, callerId, out _, false);
 
         internal static MultiSelectItem[] DropDown(MultiSelectItem[] items, string value, string callerId,
-            out MultiSelectItem[] edits, bool scene = true)
+            out MultiSelectItem[] edits, bool scene = true, GUIControls.FlagInfo flags = null, ulong mask = 0)
         {
             edits = null;
             if (items == null || items.Length == 0)
@@ -32,11 +32,12 @@
             if (popupWindow != null && callerId == popupWindow.OwnerId && popupWindow.AcceptsCaller(scene))
             {
                 items = popupWindow.GetItemsAndClose(out edits);
+                flags = null; // Preserve the individual alias states in these rows.
                 if (!popupWindow)
                     popupWindow = null;
             }
 
-            var popupSize = GetPopupDimensions(items.Select(item => item.Name), value);
+            var popupSize = GetPopupDimensions(items, value);
 
             GUILayout.Box(value, GUILayout.Width(popupSize.x));
             var popupPosition = GUIUtility.GUIToScreenPoint(GUILayoutUtility.GetLastRect().position / UIScaler.UIScale) ;
@@ -44,7 +45,7 @@
             {
                 var owner = scene ? MainWindow.Instance?.SceneExplorer : null;
                 if ((!scene || owner != null) && EnsurePopupWindow())
-                    popupWindow.Show(callerId, items, popupPosition, popupSize, owner);
+                    popupWindow.Show(callerId, flags == null ? items : flags.SelectedRows(mask), popupPosition, popupSize, owner);
             }
 
             return items;
@@ -81,14 +82,16 @@
             return popupWindow != null;
         }
 
-        private static Vector2 GetPopupDimensions(IEnumerable<string> items, string value)
+        private static Vector2 GetPopupDimensions(MultiSelectItem[] items, string value)
         {
-            float width = GUI.skin.button.CalcSize(new GUIContent(value)).x;
+            var content = new GUIContent(value);
+            float width = GUI.skin.button.CalcSize(content).x;
             float height = 0;
 
             foreach(var item in items)
             {
-                var itemSize = GUI.skin.button.CalcSize(new GUIContent(item));
+                content.text = item.Name;
+                var itemSize = GUI.skin.button.CalcSize(content);
                 if (itemSize.x > width)
                 {
                     width = itemSize.x;

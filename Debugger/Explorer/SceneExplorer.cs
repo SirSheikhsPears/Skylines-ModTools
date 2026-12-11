@@ -449,6 +449,8 @@ namespace ModTools.Explorer
             {
                 try
                 {
+                    var label = GUIControls.FlagLabel(value);
+                    if (label != null) GUILayout.Label(label);
                     GUIReflect.OnSceneTreeReflect(state, state.CurrentRefChain, value, false, TypeUtil.SmartType.Undefined, quickFilter);
                 }
                 catch (Exception e)
@@ -487,6 +489,8 @@ namespace ModTools.Explorer
             state = new SceneExplorerState();
             RefreshSceneRoots();
         }
+
+        protected override void OnWindowOpened() => FlagNames.Invalidate(MainWindow.Instance?.Watches);
 
         protected override void DrawWindow()
         {

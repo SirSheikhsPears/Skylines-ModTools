@@ -130,7 +130,7 @@ namespace ModTools.Explorer
             {
                 if (property.CanRead)
                 {
-                    GUILayout.Label(value == null ? "null" : value.ToString());
+                    GUILayout.Label(GUIControls.FlagLabel(value) ?? (value == null ? "null" : value.ToString()));
                 }
                 else
                 {

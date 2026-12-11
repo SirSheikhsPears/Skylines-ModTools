@@ -93,7 +93,7 @@ namespace ModTools.Explorer
 
             if (value == null || !TypeUtil.IsSpecialType(field.FieldType))
             {
-                GUILayout.Label(value?.ToString() ?? "null");
+                GUILayout.Label(GUIControls.FlagLabel(value) ?? value?.ToString() ?? "null");
             }
             else
             {

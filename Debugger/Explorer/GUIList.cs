@@ -70,7 +70,7 @@ namespace ModTools.Explorer
 
                 GUI.contentColor = MainWindow.Instance.Config.ValueColor;
 
-                GUILayout.Label(value?.ToString() ?? "null");
+                GUILayout.Label(GUIControls.FlagLabel(value) ?? value?.ToString() ?? "null");
 
                 GUI.contentColor = Color.white;
 

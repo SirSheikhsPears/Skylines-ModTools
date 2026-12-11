@@ -3,6 +3,7 @@ using ModTools.Utils;
 using UnityEngine;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace ModTools.UI
 {
@@ -43,16 +44,7 @@ namespace ModTools.UI
             }
 
             if (type.IsEnum)
-            {
-                if (TypeUtil.IsBitmaskEnum(type))
-                {
-                    return FlagsField(id, string.Empty, value as Enum);
-                }
-                else
-                {
-                    return EnumField(id, string.Empty, value);
-                }
-            }
+                return EnumField(id, type, value);
 
             if (type == typeof(Shader))
             {
@@ -312,26 +304,24 @@ namespace ModTools.UI
             return value;
         }
 
-        private static object EnumField(string id, string name, object value)
+        private static object EnumField(string id, Type declaredType, object value)
         {
-            GUILayout.BeginHorizontal();
+            var editable = FlagsFor(declaredType);
+            if (editable != null && !(value is Enum))
+                throw new ArgumentNullException(nameof(value));
+            var enumType = value.GetType();
+            var flags = enumType == declaredType ? editable : FlagsFor(enumType);
+            if (editable != null && flags == null)
+                throw new ArgumentException(enumType + " Does not have [Flags] attribute.");
 
+            GUILayout.BeginHorizontal();
             try
             {
-                var enumType = value.GetType();
-
-                if (!string.IsNullOrEmpty(name))
-                {
-                    GUI.contentColor = Config.NameColor;
-                    GUILayout.Label(name);
-                }
-
                 GUI.contentColor = Config.ValueColor;
-
-                if (TypeUtil.IsBitmaskEnum(enumType))
-                {
-                    GUILayout.Label(value.ToString());
-                }
+                if (editable != null)
+                    value = FlagsField(id, (Enum)value, flags);
+                else if (flags != null)
+                    GUILayout.Label(flags.Format(flags.Bits((Enum)value)));
                 else
                 {
                     var names = Enum.GetNames(enumType);
@@ -354,73 +344,147 @@ namespace ModTools.UI
             return value;
         }
 
-        private static Enum FlagsField(string id, string name, Enum value)
+        private static Enum FlagsField(string id, Enum value, FlagInfo flags)
         {
-            if (value == null)
-                throw new ArgumentNullException(nameof(value));
-            var enumType = value.GetType();
-            if (!TypeUtil.IsBitmaskEnum(enumType))
-                throw new ArgumentException(enumType + " Does not have [Flags] attribute.");
-
-            GUILayout.BeginHorizontal();
-            try
+            ulong bits = flags.Bits(value);
+            string label = flags.Format(bits);
+            if (flags.Rows.Length == 0)
             {
-                if (!string.IsNullOrEmpty(name))
-                {
-                    GUI.contentColor = Config.NameColor;
-                    GUILayout.Label(name);
-                }
-
-                GUI.contentColor = Config.ValueColor;
-
-                var items = Enum2FlagArray(value);
-                GUIMultiSelectComboBox.DropDown(items, value.ToString(), id, out var edits);
-                if (edits != null)
-                {
-                    ulong bits = value.ToUInt64();
-                    foreach (var edit in edits)
-                    {
-                        if (!(edit.Value is Enum flag) || flag.GetType() != enumType)
-                            continue;
-                        ulong bit = flag.ToUInt64();
-                        bits = edit.Selected ? bits | bit : bits & ~bit;
-                    }
-                    value = (Enum)Enum.ToObject(enumType, bits);
-                }
-
-                GUI.contentColor = Color.white;
-            }
-            finally
-            {
-                GUILayout.EndHorizontal();
+                GUILayout.Label(label);
+                return value;
             }
 
-            return value;
+            GUIMultiSelectComboBox.DropDown(flags.Rows, label, id, out var edits, flags: flags, mask: bits);
+            if (edits == null) return value;
+            foreach (var edit in edits)
+            {
+                if (!(edit.Value is Enum flag) || flag.GetType() != flags.Type) continue;
+                ulong bit = flags.Bits(flag);
+                bits = edit.Selected ? bits | bit : bits & ~bit;
+            }
+            return (Enum)Enum.ToObject(flags.Type, bits);
         }
 
         public static MultiSelectItem[] Enum2FlagArray(Enum value)
         {
             var enumType = value.GetType();
             bool signed = Enum.GetUnderlyingType(enumType).IsSignedInteger();
+            return Enum2FlagArray(enumType, signed, EnumUtil.ToUInt64(value, signed));
+        }
+
+        private static MultiSelectItem[] Enum2FlagArray(Type enumType, bool signed, ulong selected,
+            ulong[] declarations = null, ulong full = ulong.MaxValue)
+        {
             var items = new List<MultiSelectItem>();
-
-            ulong value2 = value.ToUInt64();
-
+            int i = 0;
             foreach (Enum val in Enum.GetValues(enumType))
             {
-                ulong val2 = val.ToUInt64();
+                ulong val2 = EnumUtil.ToUInt64(val, signed);
+                if (declarations != null) declarations[i++] = val2 & full;
                 if (EnumUtil.IsPow2(val2))
                 {
                     items.Add(new MultiSelectItem
                     {
                         Name = val.ToString(),
-                        Selected = (value2 & val2) != 0,
+                        Selected = (selected & val2) != 0,
                         Value = val,
                     });
                 }
             }
 
             return items.ToArray();
+        }
+
+        private static volatile Dictionary<Type, FlagInfo> flagTypes = new Dictionary<Type, FlagInfo>();
+
+        internal static void ClearFlagCache() => flagTypes = new Dictionary<Type, FlagInfo>();
+
+        private static FlagInfo FlagsFor(Type type)
+        {
+            var cache = flagTypes;
+            if (cache.TryGetValue(type, out var info)) return info;
+            info = TypeUtil.IsBitmaskEnum(type) ? new FlagInfo(type) : null;
+            cache.Add(type, info);
+            return info;
+        }
+
+        internal static string FlagLabel(object value)
+        {
+            if (value is Enum e && FlagsFor(e.GetType()) is FlagInfo info)
+                return info.Format(info.Bits(e));
+            return null;
+        }
+
+        internal sealed class FlagInfo
+        {
+            internal readonly Type Type;
+            internal readonly MultiSelectItem[] Rows;
+            private readonly string[] names;
+            private readonly ulong[] masks;
+            private readonly bool signed;
+            private readonly ulong full;
+            private readonly string hexFormat;
+
+            internal FlagInfo(Type type)
+            {
+                Type = type;
+                var storage = Enum.GetUnderlyingType(type);
+                signed = storage.IsSignedInteger();
+                int digits = EnumUtil.HexDigits(storage);
+                full = EnumUtil.FullMask(digits);
+                hexFormat = "X" + digits;
+                names = Enum.GetNames(type);
+                masks = new ulong[names.Length];
+                Rows = Enum2FlagArray(type, signed, 0, masks, full);
+            }
+
+            internal ulong Bits(Enum value) => EnumUtil.ToUInt64(value, signed, full);
+
+            internal MultiSelectItem[] SelectedRows(ulong bits)
+            {
+                var rows = (MultiSelectItem[])Rows.Clone();
+                for (int i = 0; i < rows.Length; i++)
+                    rows[i].Selected = (bits & Bits((Enum)rows[i].Value)) != 0;
+                return rows;
+            }
+
+            internal string Format(ulong bits)
+            {
+                var extra = FlagNames.For(Type);
+                ulong visible = bits;
+                if (extra != null)
+                    foreach (var pair in extra)
+                        if (pair.Value == null) visible &= ~pair.Key;
+
+                ulong remaining = bits;
+                StringBuilder label = null;
+                void Append(string name)
+                {
+                    if (label == null) label = new StringBuilder(name);
+                    else label.Append(", ").Append(name);
+                }
+
+                for (int i = 0; i < masks.Length; i++)
+                {
+                    ulong mask = masks[i];
+                    if (mask == 0 ? bits != 0 : (visible & mask) != mask) continue;
+                    Append(names[i]);
+                    remaining &= ~mask;
+                }
+                if (extra != null)
+                    for (ulong pending = visible; pending != 0; pending &= pending - 1)
+                    {
+                        ulong bit = pending & unchecked(0UL - pending);
+                        if (!extra.TryGetValue(bit, out var name)) continue;
+                        Append(name);
+                        remaining &= ~bit;
+                    }
+
+                string hex = bits.ToString(hexFormat);
+                if (label == null) return "0x" + hex;
+                if (remaining != 0) label.Append(", 0x").Append(remaining.ToString(hexFormat));
+                return label.Append(" [0x").Append(hex).Append(']').ToString();
+            }
         }
 
         public static Enum FlagArray2Enum(MultiSelectItem[] items, Type enumType)

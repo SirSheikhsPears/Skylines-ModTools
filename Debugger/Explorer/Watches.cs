@@ -34,6 +34,8 @@ namespace ModTools.Explorer
             }
         }
 
+        protected override void OnWindowOpened() => FlagNames.Invalidate(MainWindow.Instance?.SceneExplorer);
+
         protected override void DrawWindow()
         {
             watchesScroll = GUILayout.BeginScrollView(watchesScroll);
@@ -64,7 +66,7 @@ namespace ModTools.Explorer
 
                     if (value == null || !TypeUtil.IsSpecialType(type))
                     {
-                        GUILayout.Label(value == null ? "null" : value.ToString());
+                        GUILayout.Label(GUIControls.FlagLabel(value) ?? (value == null ? "null" : value.ToString()));
                     }
                     else
                     {
