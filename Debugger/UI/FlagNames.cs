@@ -197,7 +197,8 @@ namespace ModTools.UI
             if (!central && data.Length > 8192) throw new FormatException();
             string text = Encoding.ASCII.GetString(data);
             string eol = text.IndexOf('\r') >= 0 ? "\r\n" : "\n";
-            var lines = text.Split(new[] { eol }, StringSplitOptions.None);
+            var lines = text.Split(new[] { eol }, StringSplitOptions.None)
+                .Where(line => !line.StartsWith(";", StringComparison.Ordinal)).ToArray();
             int end = lines.Length - 2;
             if (end < 2 || lines[0] != "[Format]" || lines[1] != "Version=1" ||
                 lines[end] != "[End]" || lines[end + 1] != "") throw new FormatException();
