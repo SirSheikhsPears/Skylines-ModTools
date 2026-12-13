@@ -94,9 +94,13 @@ namespace ModTools
         }
 
         protected override void OnDestroy() {
-            Destroy(button_.gameObject);
+            if (button_ != null) {
+                Destroy(button_.gameObject);
+            }
             button_ = null;
-            Destroy(bar_.gameObject);
+            if (bar_ != null) {
+                Destroy(bar_.gameObject);
+            }
             bar_ = null;
             fullscreenContainer_ = null;
             base.OnDestroy();

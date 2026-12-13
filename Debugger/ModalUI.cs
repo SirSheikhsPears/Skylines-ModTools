@@ -49,6 +49,6 @@ namespace ModTools
             }
         }
 
-        public void Release() => Object.Destroy(modalView?.gameObject);
+        public void Release() => Object.Destroy(modalView != null ? modalView.gameObject : null);
     }
 }

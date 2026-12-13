@@ -50,6 +50,7 @@ namespace ModTools.Scripting
 
         private readonly object historyLock = new object();
         private readonly List<ConsoleMessage> history = new List<ConsoleMessage>();
+        private readonly Queue<ConsoleMessage> layoutMessages = new Queue<ConsoleMessage>();
         private readonly List<string> commandHistory = new List<string>() { string.Empty };
 
         private bool focusCommandLineArea;
@@ -57,6 +58,7 @@ namespace ModTools.Scripting
         private bool setCommandLinePosition;
         private int commandLinePosition;
         private bool headerExpanded;
+        private bool layoutHeaderExpanded;
 
         private int currentCommandHistoryIndex;
 
@@ -66,7 +68,7 @@ namespace ModTools.Scripting
         private DebugOutputPanel vanillaPanel;
         private Transform oldVanillaPanelParent;
 
-        private List<KeyValuePair<int, string>> userNotifications;
+        private List<KeyValuePair<int, string>> userNotifications = new List<KeyValuePair<int, string>>();
 
         public CustomConsole()
             : base("Debug console", Config.ConsoleRect)
@@ -176,7 +178,7 @@ namespace ModTools.Scripting
         {
             headerArea.Begin();
 
-            if (headerExpanded)
+            if (layoutHeaderExpanded)
             {
                 DrawExpandedHeader();
             }
@@ -190,6 +192,13 @@ namespace ModTools.Scripting
 
         protected override void DrawWindow()
         {
+            if (Event.current.type == EventType.Layout)
+            {
+                layoutHeaderExpanded = headerExpanded;
+                userNotifications = UserNotifications.GetNotifications();
+                UpdateLayoutMessages();
+            }
+
             RecalculateAreas();
             DrawHeader();
             DrawConsole();
@@ -255,7 +264,7 @@ namespace ModTools.Scripting
 
         private void RecalculateAreas()
         {
-            var headerHeight = headerExpanded ? HeaderHeightExpanded : HeaderHeightCompact;
+            var headerHeight = layoutHeaderExpanded ? HeaderHeightExpanded : HeaderHeightCompact;
             headerHeight *= Config.FontSize;
             headerHeight += 32.0f;
 
@@ -282,7 +291,6 @@ namespace ModTools.Scripting
             if (GUILayout.Button("▼", GUILayout.ExpandWidth(false)))
             {
                 headerExpanded = true;
-                RecalculateAreas();
             }
 
             GUILayout.Label("Show console configuration");
@@ -338,7 +346,6 @@ namespace ModTools.Scripting
             if (GUILayout.Button("▲", GUILayout.ExpandWidth(false)))
             {
                 headerExpanded = false;
-                RecalculateAreas();
             }
 
             GUILayout.Label("Hide console configuration");
@@ -373,10 +380,26 @@ namespace ModTools.Scripting
             GUILayout.EndHorizontal();
         }
 
+        private void UpdateLayoutMessages()
+        {
+            lock (historyLock)
+            {
+                // The surviving rows are a suffix of the previous layout and a prefix of history.
+                var first = history.Count == 0 ? null : history[0];
+                while (layoutMessages.Count > 0 && !ReferenceEquals(layoutMessages.Peek(), first))
+                {
+                    layoutMessages.Dequeue();
+                }
+
+                for (var i = layoutMessages.Count; i < history.Count; i++)
+                {
+                    layoutMessages.Enqueue(history[i]);
+                }
+            }
+        }
+
         private void DrawConsole()
         {
-            userNotifications = UserNotifications.GetNotifications();
-
             consoleArea.Begin();
 
             consoleScrollPosition = GUILayout.BeginScrollView(consoleScrollPosition);
@@ -397,14 +420,7 @@ namespace ModTools.Scripting
                 GUILayout.EndHorizontal();
             }
 
-            ConsoleMessage[] messages = null;
-
-            lock (historyLock)
-            {
-                messages = history.ToArray();
-            }
-
-            foreach (var item in messages)
+            foreach (var item in layoutMessages)
             {
                 GUILayout.BeginHorizontal(GUI.skin.box);
 
