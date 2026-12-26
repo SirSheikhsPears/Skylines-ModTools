@@ -155,6 +155,8 @@ namespace ModTools.GamePanels
             CreateBuildingPanel<ShelterWorldInfoPanel>();
             CreateBuildingPanel<UniqueFactoryWorldInfoPanel>();
             CreateBuildingPanel<WarehouseWorldInfoPanel>();
+            CreateBuildingPanel<HotelWorldInfoPanel>();
+            CreateBuildingPanel<StockExchangeWorldInfoPanel>();
         }
 
         private void CreateVehiclePanels()
@@ -231,7 +233,10 @@ namespace ModTools.GamePanels
             };
 
             var buildingPanel = ButtonsInfoPanelExtension<T>.Create(name, InstanceUtil.GetBuildingAssetName, ShowBuilding, buttons);
-            customPanels.Add(buildingPanel);
+            if (buildingPanel != null)
+            {
+                customPanels.Add(buildingPanel);
+            }
         }
 
         private void CreateVehiclePanel<T>()
